@@ -211,20 +211,40 @@ function ReviewModal({ rider, onClose }: { rider: Rider | null; onClose: () => v
             {rider.documents.map((doc) => (
               <li
                 key={doc.id}
-                className="flex items-center justify-between rounded-lg border border-hairline px-3 py-2"
+                className="rounded-lg border border-hairline px-3 py-2"
               >
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-ink">{humanise(doc.type)}</p>
-                  <p className="text-[12px] text-muted">{humanise(doc.status)}</p>
+                <div className="flex items-center justify-between">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold text-ink">{humanise(doc.type)}</p>
+                    <p className="text-[12px] text-muted">{humanise(doc.status)}</p>
+                  </div>
+                  {/*
+                    A typed guarantor statement has no file, so there is
+                    nothing for "View" to open. Rendering the link anyway
+                    would hand a reviewer a control that looks live and goes
+                    nowhere -- the statement is printed below instead, which
+                    is the whole thing they need to read.
+                  */}
+                  {doc.fileUrl ? (
+                    <a
+                      href={doc.fileUrl}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="shrink-0 text-[13px] font-semibold text-pink-600 hover:underline"
+                    >
+                      View
+                    </a>
+                  ) : (
+                    <span className="shrink-0 text-[12px] font-semibold text-muted">
+                      Typed statement
+                    </span>
+                  )}
                 </div>
-                <a
-                  href={doc.fileUrl}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="text-[13px] font-semibold text-pink-600 hover:underline"
-                >
-                  View
-                </a>
+                {doc.textBody ? (
+                  <p className="mt-2 whitespace-pre-wrap break-words rounded-md bg-surface px-3 py-2 text-[13px] leading-[19px] text-body">
+                    {doc.textBody}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>

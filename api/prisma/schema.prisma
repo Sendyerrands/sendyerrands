@@ -276,7 +276,18 @@ model RiderDocument {
   id         String         @id @default(cuid())
   riderId    String
   type       DocumentType
-  fileUrl    String
+  /// One of fileUrl / textBody is always set, never neither.
+  ///
+  /// Four of the five documents are photographs of something physical and can
+  /// only ever arrive as a file. The guarantor form is the exception: a rider
+  /// whose guarantor sent the statement as a message has nothing to
+  /// photograph, and until now had no way to submit it at all.
+  ///
+  /// A CHECK constraint carries the "at least one" rule rather than the API
+  /// alone, because a row with neither reads to ops as a submitted document
+  /// whose only control is a View link pointing nowhere.
+  fileUrl    String?
+  textBody   String?
   status     DocumentStatus @default(IN_REVIEW)
   reviewNote String?
   reviewedAt DateTime?

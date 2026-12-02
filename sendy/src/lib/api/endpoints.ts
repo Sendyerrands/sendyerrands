@@ -531,10 +531,19 @@ export const riderApi = {
    * The binary goes straight to Cloudinary from the device (see uploads.ts);
    * only the resulting URL comes through here.
    */
-  submitDocument: (type: string, fileUrl: string, token: string) =>
+  submitDocument: (
+    type: string,
+    /*
+     * A file or a typed statement, never both and never neither. Expressed as
+     * a union rather than two optional fields so a caller cannot send an empty
+     * submission and find out from a 400.
+     */
+    body: { fileUrl: string } | { textBody: string },
+    token: string
+  ) =>
     api.post<{ id: string; type: string; status: string }>(
       '/rider/documents',
-      { type, fileUrl },
+      { type, ...body },
       token
     ),
 

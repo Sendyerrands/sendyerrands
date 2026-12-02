@@ -488,24 +488,69 @@ riderRouter.get(
 riderRouter.post(
   '/documents',
   validate(
-    z.object({
-      type: z.enum(['NIN', 'LICENCE', 'PHOTO', 'VEHICLE_PAPERS', 'GUARANTOR_FORM']),
-      fileUrl: z.string().url(),
-    })
+    z
+      .object({
+        type: z.enum(['NIN', 'LICENCE', 'PHOTO', 'VEHICLE_PAPERS', 'GUARANTOR_FORM']),
+        fileUrl: z.string().url().optional(),
+        textBody: z
+          .string()
+          .trim()
+          .min(
+            80,
+            'That is too short to be a statement. Paste the whole thing, including your guarantor’s name and how they know you.'
+          )
+          .max(4000, 'That is longer than we can file. Keep it under 4000 characters.')
+          .optional(),
+      })
+      /*
+       * Exactly one of the two has to be there, and the API says so rather
+       * than leaving it to the client: the database CHECK would otherwise
+       * reject the row with a Postgres error nobody can read.
+       */
+      .refine((v) => Boolean(v.fileUrl) || Boolean(v.textBody), {
+        message: 'Attach a photo of the form, or type the statement out.',
+        path: ['fileUrl'],
+      })
+      /*
+       * Typed text is for the guarantor form alone. The other four are
+       * photographs of a physical document that exists -- a typed NIN number
+       * is not a NIN slip, and accepting one would let a rider pass
+       * verification without ever showing the thing being verified.
+       */
+      .refine((v) => !v.textBody || v.type === 'GUARANTOR_FORM', {
+        message: 'Only the guarantor form can be typed. The rest must be photographed.',
+        path: ['textBody'],
+      })
   ),
   asyncHandler(async (req, res) => {
     const riderId = req.auth!.id;
-    const body = req.body as { type: 'NIN' | 'LICENCE' | 'PHOTO' | 'VEHICLE_PAPERS' | 'GUARANTOR_FORM'; fileUrl: string };
+    const body = req.body as {
+      type: 'NIN' | 'LICENCE' | 'PHOTO' | 'VEHICLE_PAPERS' | 'GUARANTOR_FORM';
+      fileUrl?: string;
+      textBody?: string;
+    };
 
     // Must be an asset in our own Cloudinary account, not an arbitrary URL.
-    if (!isOwnCloudinaryUrl(body.fileUrl)) {
+    if (body.fileUrl && !isOwnCloudinaryUrl(body.fileUrl)) {
       throw badRequest('Upload the document through the app before submitting it.');
     }
 
+    /*
+     * Both columns are written on every submission, including the nulls.
+     *
+     * A rider who photographs the form and then retypes it -- or the reverse,
+     * which is the likelier order -- must not leave the previous version
+     * sitting in the other column. Ops would see a document carrying both a
+     * photo and a statement with nothing saying which one is current, and
+     * would have to guess.
+     */
+    const fileUrl = body.fileUrl ?? null;
+    const textBody = body.textBody ?? null;
+
     const doc = await prisma.riderDocument.upsert({
       where: { riderId_type: { riderId, type: body.type } },
-      create: { riderId, type: body.type, fileUrl: body.fileUrl, status: 'IN_REVIEW' },
-      update: { fileUrl: body.fileUrl, status: 'IN_REVIEW', reviewNote: null, reviewedAt: null },
+      create: { riderId, type: body.type, fileUrl, textBody, status: 'IN_REVIEW' },
+      update: { fileUrl, textBody, status: 'IN_REVIEW', reviewNote: null, reviewedAt: null },
     });
 
     // Once every required document is in, move the rider into the admin queue.

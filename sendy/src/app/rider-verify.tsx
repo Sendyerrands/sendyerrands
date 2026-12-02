@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { Badge, Card, Divider } from '@/components/ui/atoms';
 import { Button } from '@/components/ui/Button';
@@ -39,12 +39,26 @@ type DocState = 'approved' | 'review' | 'rejected' | 'missing';
  */
 const GUARANTOR_FORM_URL = 'https://sendyerrands.com/docs/guarantor-form.pdf';
 
+/**
+ * The floor on a typed statement, matching the API exactly.
+ *
+ * Checked here as well as server-side so the rider finds out while the
+ * keyboard is still open, rather than losing a paragraph to a 400. Any
+ * disagreement between the two numbers would produce a button that submits
+ * and a server that refuses, so they move together.
+ */
+const MIN_STATEMENT = 80;
+
 const DOCS: { id: DocumentType; label: string; hint: string }[] = [
   { id: 'NIN', label: 'NIN slip or National ID', hint: 'Front side, all corners visible' },
   { id: 'LICENCE', label: "Rider's licence", hint: 'Must be valid for 3+ months' },
   { id: 'PHOTO', label: 'Passport photograph', hint: 'Plain background, no cap' },
   { id: 'VEHICLE_PAPERS', label: 'Vehicle papers', hint: 'Registration & proof of ownership' },
-  { id: 'GUARANTOR_FORM', label: 'Guarantor form', hint: 'Download it below, sign it, attach a valid ID' },
+  {
+    id: 'GUARANTOR_FORM',
+    label: 'Guarantor form',
+    hint: 'Download it below and sign it, or type the statement out',
+  },
 ];
 
 type DocumentType = 'NIN' | 'LICENCE' | 'PHOTO' | 'VEHICLE_PAPERS' | 'GUARANTOR_FORM';
@@ -79,6 +93,16 @@ export default function RiderVerify() {
   const [failed, setFailed] = useState<string | null>(null);
 
   /**
+   * The typed-statement sheet.
+   *
+   * Its error is kept apart from `failed` because the sheet covers the page:
+   * a message written behind it is a message nobody reads.
+   */
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [statement, setStatement] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
+
+  /**
    * Pick, upload, file.
    *
    * All of this existed already and was simply never connected: the API has
@@ -98,10 +122,43 @@ export default function RiderVerify() {
 
       setBusy(type);
       const url = await uploadImage(asset, 'rider-documents', token);
-      await riderApi.submitDocument(type, url, token);
+      await riderApi.submitDocument(type, { fileUrl: url }, token);
       await queryClient.invalidateQueries({ queryKey: ['rider-me'] });
     } catch (err) {
       setFailed(err instanceof Error ? err.message : 'That upload did not go through.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * File the guarantor statement as text.
+   *
+   * A rider raised that the guarantor row asked them to photograph a document
+   * nobody had given them. Supplying the blank form fixed half of that; this
+   * is the other half, for the guarantor who writes the statement into a
+   * message instead of onto paper. It lands in the same row, the same column
+   * pair and the same review queue as a photographed one -- and ops reads the
+   * text itself rather than following a link.
+   */
+  async function submitStatement() {
+    if (!token || busy) return;
+    const text = statement.trim();
+    if (text.length < MIN_STATEMENT) {
+      setPasteError(
+        `That is too short to be a statement. Add at least ${MIN_STATEMENT - text.length} more characters.`
+      );
+      return;
+    }
+    setPasteError(null);
+    setBusy('GUARANTOR_FORM');
+    try {
+      await riderApi.submitDocument('GUARANTOR_FORM', { textBody: text }, token);
+      await queryClient.invalidateQueries({ queryKey: ['rider-me'] });
+      setPasteOpen(false);
+      setStatement('');
+    } catch (err) {
+      setPasteError(err instanceof Error ? err.message : 'That did not go through.');
     } finally {
       setBusy(null);
     }
@@ -191,17 +248,43 @@ export default function RiderVerify() {
                       must not share a tap target.
                     */}
                     {doc.id === 'GUARANTOR_FORM' ? (
-                      <Text
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          void openInApp(GUARANTOR_FORM_URL);
-                        }}
-                        suppressHighlighting
-                        accessibilityRole="link"
-                        className="text-pink-600 text-[13px] font-semibold mt-1.5"
-                      >
-                        Download the blank form
-                      </Text>
+                      <View className="flex-row items-center flex-wrap mt-1.5">
+                        <Text
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void openInApp(GUARANTOR_FORM_URL);
+                          }}
+                          suppressHighlighting
+                          accessibilityRole="link"
+                          className="text-pink-600 text-[13px] font-semibold"
+                        >
+                          Download the blank form
+                        </Text>
+                        {/*
+                          Not offered once the form is approved: submitting
+                          again would quietly reset the row to In review, and
+                          send a rider who is already cleared back into the
+                          queue for no reason.
+                        */}
+                        {doc.state !== 'approved' ? (
+                          <>
+                            <Text className="text-muted text-[13px] px-2">or</Text>
+                            <Text
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setPasteError(null);
+                                setStatement('');
+                                setPasteOpen(true);
+                              }}
+                              suppressHighlighting
+                              accessibilityRole="button"
+                              className="text-pink-600 text-[13px] font-semibold"
+                            >
+                              type the statement
+                            </Text>
+                          </>
+                        ) : null}
+                      </View>
                     ) : null}
                   </View>
                   {busy === doc.id ? (
@@ -279,6 +362,80 @@ export default function RiderVerify() {
           onPress={() => router.replace('/rider')}
         />
       </StickyBar>
+
+      {/*
+        Typing the statement instead of photographing it.
+
+        A full Modal rather than an inline field because a statement is a
+        paragraph, and a paragraph typed into a row on a list screen fights
+        the keyboard for the whole screen. Its own surface gives the text
+        somewhere to go and the rider somewhere to read it back.
+      */}
+      <Modal
+        visible={pasteOpen}
+        animationType="slide"
+        onRequestClose={() => setPasteOpen(false)}
+      >
+        <Screen>
+          <View className="flex-row items-center px-4 py-3 border-b border-hairline">
+            <Text className="text-ink text-[18px] font-bold flex-1">Guarantor statement</Text>
+            <Pressable
+              onPress={() => setPasteOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              className="p-2"
+            >
+              <Ionicons name="close" size={22} color={colors.ink} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={{ padding: 16, paddingBottom: 160 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text className="text-body text-[15px] leading-[21px] mb-3">
+              Paste or type what your guarantor wrote. Include their full name, their phone
+              number, and how they know you.
+            </Text>
+
+            <View className="bg-surface rounded-md px-4 py-3">
+              <TextInput
+                value={statement}
+                onChangeText={setStatement}
+                placeholder="I, [full name] of [address], confirm that I know..."
+                placeholderTextColor={colors.muted}
+                multiline
+                /* Android starts multiline text vertically centred, which puts
+                   the caret in the middle of an empty box. */
+                textAlignVertical="top"
+                autoFocus
+                maxLength={4000}
+                accessibilityLabel="Guarantor statement"
+                className="text-ink text-[15px] leading-[21px]"
+                style={{ minHeight: 200, outlineStyle: 'none' } as never}
+              />
+            </View>
+
+            <Text className="text-muted text-[13px] mt-1.5">
+              {statement.trim().length} of 4000 characters
+            </Text>
+
+            {pasteError ? (
+              <Text className="text-error text-[13px] mt-2.5">{pasteError}</Text>
+            ) : null}
+          </ScrollView>
+
+          <StickyBar>
+            <Button
+              title="Submit statement"
+              icon="checkmark"
+              loading={busy === 'GUARANTOR_FORM'}
+              disabled={statement.trim().length < MIN_STATEMENT}
+              onPress={() => void submitStatement()}
+            />
+          </StickyBar>
+        </Screen>
+      </Modal>
     </Screen>
   );
 }

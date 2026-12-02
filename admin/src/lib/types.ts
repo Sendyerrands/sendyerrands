@@ -146,7 +146,10 @@ export type DashboardStats = {
 export type RiderDocument = {
   id: string;
   type: string;
-  fileUrl: string;
+  /** Null when the rider typed the statement instead of photographing it. */
+  fileUrl: string | null;
+  /** The guarantor form only; null on every document that came in as a file. */
+  textBody: string | null;
   status: DocumentStatus;
   reviewNote: string | null;
   reviewedAt: string | null;
