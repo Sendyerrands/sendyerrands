@@ -7,6 +7,7 @@ import { Card, Divider, EmptyState, Skeleton } from '@/components/ui/atoms';
 import { QueryError } from '@/components/ui/QueryError';
 import { Screen, ScreenHeader } from '@/components/ui/Screen';
 import { useMarkNotificationsRead, useNotifications } from '@/lib/api/hooks';
+import { orderNotificationRoute } from '@/lib/order-route';
 import { colors } from '@/lib/theme';
 import { useApp } from '@/store/app';
 
@@ -94,16 +95,11 @@ export default function Notifications() {
                     // Only tappable when it points somewhere. A row that looks
                     // interactive and goes nowhere is the thing this screen
                     // exists to stop.
-                    // Same row, different destination: a rider's order lives
-                    // on the active-delivery screen, a customer's on tracking.
+                    // Destination rule shared with a tapped push
+                    // notification — see orderNotificationRoute.
                     onPress={
                       n.orderId
-                        ? () =>
-                            router.push(
-                              actor === 'rider'
-                                ? { pathname: '/rider-active/[id]', params: { id: n.orderId! } }
-                                : { pathname: '/track/[id]', params: { id: n.orderId! } }
-                            )
+                        ? () => router.push(orderNotificationRoute(actor, n.orderId!))
                         : undefined
                     }
                     accessibilityRole={n.orderId ? 'button' : 'text'}

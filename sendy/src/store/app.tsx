@@ -14,6 +14,7 @@ import {
   saveSession,
 } from '@/lib/api/storage';
 import type { Thumb } from '@/lib/mock';
+import { syncPushToken, unregisterPush } from '@/lib/push';
 
 /**
  * Session + cart.
@@ -81,6 +82,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  /**
+   * The live token, readable from a callback that must not be rebuilt when it
+   * changes. signOut needs it to unregister this device's push token, and
+   * taking `token` as a dependency there would give signOut a new identity on
+   * every sign-in — which the account-blocked effect depends on.
+   */
+  const tokenRef = useMemoRef(token);
   const [actor, setActor] = useState<'customer' | 'rider' | 'vendor' | 'provider'>('customer');
   const [email, setEmail] = useState('');
 
@@ -214,6 +222,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     recordAuth('signout.manual');
+    /**
+     * Before clearSession, because unregistering is an authenticated call and
+     * the token is about to be thrown away. It never rejects and never blocks:
+     * see unregisterPush.
+     */
+    if (tokenRef.current) await unregisterPush(tokenRef.current);
     await clearSession();
     setToken(null);
     /*
@@ -255,6 +269,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     return () => setAccountBlockedHandler(null);
   }, [signOut]);
+
+  /**
+   * Hand this device's push token to the API whenever a pushable session is in
+   * place.
+   *
+   * Runs on every token or actor change rather than once at launch, because the
+   * OS can rotate a push token silently and because the same handset can be
+   * signed in as a customer and later as a rider — the server keys on the token
+   * and rewrites its owner, so the last sign-in wins and the previous person
+   * stops receiving someone else's order updates.
+   *
+   * Only customers and riders: vendors and providers have no column in the
+   * notifications table, so there would be nothing to deliver.
+   *
+   * Fire-and-forget on purpose. Nothing in the app waits on push being set up,
+   * and a failure here must not delay a sign-in.
+   */
+  useEffect(() => {
+    if (!token) return;
+    if (actor !== 'customer' && actor !== 'rider') return;
+    void syncPushToken(token);
+  }, [token, actor]);
 
   const addToCart = useCallback((line: Omit<CartLine, 'qty'>, vendor: string) => {
     setCart((prev) => {

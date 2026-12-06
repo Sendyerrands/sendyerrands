@@ -95,6 +95,17 @@ export const authApi = {
 };
 
 // ── customer ────────────────────────────────────────────────
+/**
+ * Push registration. Both calls are idempotent, which is what lets the app fire
+ * them on every launch and every sign-out without tracking whether it needs to.
+ */
+export const devicesApi = {
+  registerPush: (token: string, platform: string, authToken: string) =>
+    api.post<{ registered: boolean }>('/devices/push', { token, platform }, authToken),
+  unregisterPush: (token: string, authToken: string) =>
+    api.post<{ registered: boolean }>('/devices/push/forget', { token }, authToken),
+};
+
 export const meApi = {
   get: (token: string) => api.get<ApiUser>('/me', token),
   update: (body: Partial<Pick<ApiUser, 'firstName' | 'lastName' | 'email'>>, token: string) =>

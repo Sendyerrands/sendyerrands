@@ -31,6 +31,29 @@ const schema = z.object({
   /** Reset codes per 15 minutes. Unset means 5 in production, 100 in development. */
   OTP_RATE_LIMIT_MAX: z.coerce.number().int().min(1).optional(),
 
+  /**
+   * Expo push.
+   *
+   * Sending to Expo needs no key at all — a token identifies the device and
+   * Expo routes it to FCM using the credentials uploaded to the EAS project.
+   * The access token is optional and only matters once "enhanced security for
+   * push notifications" is switched on for the Expo account, which makes
+   * unauthenticated sends fail. Optional here so that turning it on in Expo is
+   * one variable and not a code change.
+   */
+  EXPO_ACCESS_TOKEN: z.string().optional(),
+  /**
+   * Set to 'false' to stop the outbox worker without redeploying code.
+   *
+   * There is one case this exists for: push going wrong is noisy in a way the
+   * rest of the system is not — it reaches people's lock screens, and a bad
+   * deploy that fires the same thing repeatedly cannot be taken back. A kill
+   * switch in Render's dashboard is faster than a rollback.
+   */
+  PUSH_ENABLED: z.string().optional(),
+  /** How often the outbox is drained, in seconds. */
+  PUSH_POLL_SECONDS: z.coerce.number().int().min(1).max(300).default(5),
+
   // Transactional email — password resets. See services/email.ts.
   RESEND_API_KEY: z.string().optional(),
   RESEND_BASE_URL: z.string().default('https://api.resend.com'),
@@ -153,6 +176,15 @@ export const features = {
   cloudinary: Boolean(
     env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET
   ),
+  /**
+   * On unless explicitly disabled.
+   *
+   * The opposite default to OTP_DEV_MODE, and for the opposite reason: a deploy
+   * that forgets to mention this should still deliver notifications. Nothing
+   * unsafe happens when it is on with no devices registered — the worker finds
+   * no tokens and writes nothing.
+   */
+  push: env.PUSH_ENABLED !== 'false',
 };
 
 /**

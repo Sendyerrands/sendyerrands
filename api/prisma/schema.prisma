@@ -209,6 +209,7 @@ model User {
   addresses            Address[]
   favourites           Favourite[]
   notifications        Notification[]
+  pushTokens           PushToken[]
   orders               Order[]
   requests             MarketplaceRequest[]
   reviews              Review[]
@@ -266,6 +267,7 @@ model Rider {
   payouts       Payout[]
   deliveryBids  DeliveryBid[]
   notifications Notification[]
+  pushTokens    PushToken[]
   reviews       Review[]
 
   @@index([isOnline, status])
@@ -595,6 +597,14 @@ model Notification {
   orderId String?
 
   readAt    DateTime?
+  /// When this row was handed to Expo for delivery as a push.
+  ///
+  /// The row is the outbox. `notify()` runs inside the order transaction, so
+  /// sending from there would push an update for a transition that then rolled
+  /// back, and would hold database locks open across a network call. A worker
+  /// picks up rows where this is null, after the transaction that wrote them
+  /// has committed — a rolled-back transition leaves no row to send.
+  pushedAt  DateTime?
   createdAt DateTime  @default(now())
 
   user  User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -603,7 +613,43 @@ model Notification {
   /// The unread badge and the list both read by recipient, newest first.
   @@index([userId, createdAt])
   @@index([riderId, createdAt])
+  /// The worker's scan: unsent rows, oldest first.
+  @@index([pushedAt, createdAt])
   @@map("notifications")
+}
+
+/// A device that has agreed to receive push, and the account it belongs to.
+///
+/// Keyed on the Expo token rather than the device, because that is the only
+/// identifier both sides agree on. One row per token: reinstalling the app
+/// mints a new token, and signing a different person in on the same handset
+/// must move the token to them rather than leave both subscribed — so the
+/// upsert rewrites the owner.
+model PushToken {
+  id       String  @id @default(cuid())
+  /// The ExponentPushToken[...] string. Unique so re-registering updates.
+  token    String  @unique
+  platform String  @default("android")
+  /// Exactly one of these, mirroring Notification — customers and riders are
+  /// different tables.
+  userId   String?
+  riderId  String?
+
+  /// Set when Expo tells us the token is dead (DeviceNotRegistered). Kept
+  /// rather than deleted so a reinstall that returns the same token can be
+  /// revived, and so a sudden mass-disable is visible rather than silent.
+  disabledAt DateTime?
+  lastUsedAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user  User?  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rider Rider? @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  /// Fan-out: every live device for one recipient.
+  @@index([userId, disabledAt])
+  @@index([riderId, disabledAt])
+  @@map("push_tokens")
 }
 
 model OrderEvent {

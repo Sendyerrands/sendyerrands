@@ -8,6 +8,7 @@ import { forbidden } from '@/lib/errors';
 import { apiLimiter, errorHandler, notFoundHandler } from '@/middleware';
 import { adminRouter } from '@/routes/admin.routes';
 import { authRouter } from '@/routes/auth.routes';
+import { devicesRouter } from '@/routes/devices.routes';
 import { marketplaceRouter } from '@/routes/marketplace.routes';
 import { servicesRouter } from '@/routes/services.routes';
 import { meRouter } from '@/routes/me.routes';
@@ -95,6 +96,7 @@ export function createApp() {
   v1.use('/vendor', vendorRouter);
   v1.use('/payments', paymentsRouter);
   v1.use('/uploads', uploadsRouter);
+  v1.use('/devices', devicesRouter);
   v1.use('/admin', adminRouter);
 
   app.use('/api/v1', v1);

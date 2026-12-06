@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/lib/api/client';
+import { PushTapHandler } from '@/components/PushTapHandler';
 import { AppProvider } from '@/store/app';
 
 import '../global.css';
@@ -78,6 +79,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AppProvider>
+          <PushTapHandler />
           <StatusBar style="dark" />
           <Stack
             screenOptions={{

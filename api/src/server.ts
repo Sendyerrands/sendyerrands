@@ -1,6 +1,7 @@
 import { createApp } from '@/app';
 import { env, features } from '@/config/env';
 import { prisma } from '@/lib/prisma';
+import { startPushWorker, stopPushWorker } from '@/services/push';
 
 const app = createApp();
 
@@ -20,11 +21,15 @@ const server = app.listen(env.PORT, () => {
   );
   if (env.OTP_DEV_MODE)
     console.log(`  OTP dev mode ON — every password reset accepts code ${env.OTP_DEV_CODE}\n`);
+
+  // After listen, so a push failure cannot stop the API coming up.
+  startPushWorker();
 });
 
 // Finish in-flight requests before dropping the database connection.
 async function shutdown(signal: string) {
   console.log(`\n${signal} received — shutting down.`);
+  stopPushWorker();
   server.close(async () => {
     await prisma.$disconnect();
     process.exit(0);

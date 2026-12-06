@@ -46,3 +46,12 @@ Thumbs.db
 # Throwaway probes against the production database. One of these was
 # committed by accident once; the pattern is here so it cannot happen again.
 api/scripts/_tmp-*
+
+# Firebase Android config. Ships inside the APK, so it is not a password — but
+# this repo is public, and an API key sitting in a public repo gets harvested
+# and burned against the project's quota. Supplied to EAS as a file secret
+# (GOOGLE_SERVICES_JSON) and read by app.config.js.
+sendy/google-services.json
+# FCM V1 service account key. This one IS a secret — it signs requests as the
+# project. Never commit it.
+sendy/fcm-service-account*.json

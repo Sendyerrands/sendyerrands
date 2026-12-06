@@ -53,6 +53,14 @@
         {
           "locationWhenInUsePermission": "Sendy Errands uses your location to fill in your delivery address so you don't have to type it."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#E6297A",
+          "defaultChannel": "orders"
+        }
       ]
     ],
     "experiments": {
